@@ -65,6 +65,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Calendar } from '@/components/ui/calendar';
 import { cn } from '@/lib/utils';
 import { redondearCentavos } from '@/lib/pagos';
+import { agruparPorPrenda } from '@/lib/stock';
 import { computeCartPricing, type PromoEspecial } from '@/lib/ofertas';
 
 type Prenda = {
@@ -565,25 +566,27 @@ export default function SalesPage() {
         }
         
         await runTransaction(firestore, async (transaction) => {
-            const prendaRefsAndData = cart.map(item => ({
-              ref: doc(firestore, 'pacas', item.pacaId, 'prendas', item.id),
-              item: item
-            }));
+            // Una prenda puede estar en varios renglones del carrito (p. ej. con precio
+            // cambiado en solo algunas piezas): el stock se valida y descuenta por prenda.
+            const movimientos = agruparPorPrenda(cart.map(item => ({
+              pacaId: item.pacaId,
+              prendaId: item.id,
+              idPersonalizado: item.idPersonalizado,
+              cantidad: Number(item.cantidadEnCarrito) || 0,
+            })));
+            const prendaRefs = movimientos.map(m => doc(firestore, 'pacas', m.pacaId, 'prendas', m.prendaId));
 
-            const prendaDocs = await Promise.all(
-              prendaRefsAndData.map(pad => transaction.get(pad.ref))
-            );
+            const prendaDocs = await Promise.all(prendaRefs.map(r => transaction.get(r)));
 
             for (let i = 0; i < prendaDocs.length; i++) {
               const prendaDoc = prendaDocs[i];
-              const { item } = prendaRefsAndData[i];
-              const cantidadEnCarrito = Number(item.cantidadEnCarrito) || 0;
+              const { idPersonalizado, cantidad } = movimientos[i];
               if (!prendaDoc.exists()) {
-                throw new Error(`La prenda ${item.idPersonalizado} ya no existe.`);
+                throw new Error(`La prenda ${idPersonalizado} ya no existe.`);
               }
               const currentStock = prendaDoc.data().cantidad;
-              if (currentStock < cantidadEnCarrito) {
-                throw new Error(`Stock insuficiente para ${item.idPersonalizado}. Solo quedan ${currentStock}.`);
+              if (currentStock < cantidad) {
+                throw new Error(`Stock insuficiente para ${idPersonalizado}. Solo quedan ${currentStock}.`);
               }
             }
             
@@ -603,12 +606,8 @@ export default function SalesPage() {
             transaction.set(ventaRef, ventaData);
 
             for (let i = 0; i < prendaDocs.length; i++) {
-                const { ref, item } = prendaRefsAndData[i];
-                const prendaDoc = prendaDocs[i];
-                const cantidadEnCarrito = Number(item.cantidadEnCarrito) || 0;
-                
-                const newStock = (Number(prendaDoc.data()?.cantidad ?? 0)) - cantidadEnCarrito;
-                transaction.update(ref, { cantidad: newStock });
+                const newStock = (Number(prendaDocs[i].data()?.cantidad ?? 0)) - movimientos[i].cantidad;
+                transaction.update(prendaRefs[i], { cantidad: newStock });
             }
 
             for (const ventaItemData of itemsWithEffectivePrice) {

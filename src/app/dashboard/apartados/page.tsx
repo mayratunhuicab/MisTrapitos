@@ -40,6 +40,7 @@ import {
 import { Search, X, Trash2, ShoppingCart, DollarSign, Upload, Camera, Calendar as CalendarIcon, CircleUser, PlusCircle, MoreHorizontal, Eye, FilePlus2, Archive, ArchiveRestore, PackageCheck, Undo2, ExternalLink } from 'lucide-react';
 import { useFirestore, useUser, useStorage, useCollection, useMemoFirebase, usePaginatedCollection } from '@/firebase';
 import { computeCartPricing, type PromoEspecial } from '@/lib/ofertas';
+import { agruparPorPrenda } from '@/lib/stock';
 import { collection, query, where, getDocs, getDoc, runTransaction, doc, addDoc, collectionGroup, orderBy, Timestamp, updateDoc, deleteField, writeBatch, limit, startAfter, type QueryDocumentSnapshot, type DocumentData } from 'firebase/firestore';
 import { ref as storageRef, uploadString, getDownloadURL } from "firebase/storage";
 import { useToast } from '@/hooks/use-toast';
@@ -784,10 +785,7 @@ export default function ApartadosPage() {
     
         // --- READ PHASE (outside transaction) ---
         const itemsSnapshot = await getDocs(query(itemsRef));
-        const prendasToRestore = itemsSnapshot.docs.map(itemDoc => ({
-            itemData: itemDoc.data() as ApartadoItem,
-            prendaRef: doc(firestore, 'pacas', itemDoc.data().pacaId, 'prendas', itemDoc.data().prendaId)
-        }));
+        const prendasToRestore = agruparPorPrenda(itemsSnapshot.docs.map(itemDoc => itemDoc.data() as ApartadoItem));
 
         try {
             // --- ATOMIC WRITE PHASE (inside transaction) ---
@@ -797,16 +795,15 @@ export default function ApartadosPage() {
                     return;
                 }
     
-                const prendaDocs = await Promise.all(prendasToRestore.map(p => transaction.get(p.prendaRef)));
+                const prendaDocs = await Promise.all(prendasToRestore.map(p => transaction.get(doc(firestore, 'pacas', p.pacaId, 'prendas', p.prendaId))));
     
                 prendaDocs.forEach((prendaDoc, index) => {
-                    const { itemData } = prendasToRestore[index];
+                    const { idPersonalizado, cantidad } = prendasToRestore[index];
                     if (prendaDoc.exists()) {
                         const currentStock = prendaDoc.data().cantidad || 0;
-                        const newStock = currentStock + itemData.cantidad;
-                        transaction.update(prendaDoc.ref, { cantidad: newStock });
+                        transaction.update(prendaDoc.ref, { cantidad: currentStock + cantidad });
                     } else {
-                        console.warn(`La prenda ${itemData.idPersonalizado} no fue encontrada para restaurar stock.`);
+                        console.warn(`La prenda ${idPersonalizado} no fue encontrada para restaurar stock.`);
                     }
                 });
     
@@ -840,24 +837,23 @@ export default function ApartadosPage() {
         try {
             // This transaction restores the stock of the items.
             await runTransaction(firestore, async (transaction) => {
+                // Un apartado cancelado ya devolvió sus prendas al inventario.
+                const apartadoDoc = await transaction.get(apartadoRef);
+                if (apartadoDoc.data()?.estado === 'CANCELADO') return;
+
                 const itemsSnapshot = await getDocs(query(itemsRef));
                 if (itemsSnapshot.empty) {
                     return; // No stock to restore, can proceed to delete.
                 }
     
-                const prendasToRestore = itemsSnapshot.docs.map(itemDoc => ({
-                    itemData: itemDoc.data() as ApartadoItem,
-                    prendaRef: doc(firestore, 'pacas', itemDoc.data().pacaId, 'prendas', itemDoc.data().prendaId)
-                }));
+                const prendasToRestore = agruparPorPrenda(itemsSnapshot.docs.map(itemDoc => itemDoc.data() as ApartadoItem));
     
-                const prendaDocs = await Promise.all(prendasToRestore.map(p => transaction.get(p.prendaRef)));
+                const prendaDocs = await Promise.all(prendasToRestore.map(p => transaction.get(doc(firestore, 'pacas', p.pacaId, 'prendas', p.prendaId))));
     
                 prendaDocs.forEach((prendaDoc, index) => {
-                    const { itemData } = prendasToRestore[index];
                     if (prendaDoc.exists()) {
                         const currentStock = prendaDoc.data().cantidad || 0;
-                        const newStock = currentStock + itemData.cantidad;
-                        transaction.update(prendaDoc.ref, { cantidad: newStock });
+                        transaction.update(prendaDoc.ref, { cantidad: currentStock + prendasToRestore[index].cantidad });
                     }
                 });
             });

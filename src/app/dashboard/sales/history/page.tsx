@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import { agruparPorPrenda } from '@/lib/stock';
 import { repartirPagoVenta, repartirPagoGasto, etiquetaMetodoPago } from '@/lib/pagos';
 import { useFirestore, useCollection, useMemoFirebase, useUser, useStorage, usePaginatedCollection } from '@/firebase';
 import { collection, collectionGroup, query, orderBy, doc, getDocs, runTransaction, getDoc, where, Timestamp, limit, startAfter, type QueryDocumentSnapshot, type DocumentData } from 'firebase/firestore';
@@ -417,31 +418,31 @@ const handleDeleteSale = async (ventaId: string) => {
                 return;
             }
 
-            const prendaRefsAndData = itemsSnapshot.docs.map(itemDoc => ({
-                itemData: itemDoc.data() as Omit<VentaItem, 'id'>,
-                itemRef: itemDoc.ref,
-                prendaDocRef: doc(firestore, 'pacas', itemDoc.data().pacaId, 'prendas', itemDoc.data().prendaId)
-            }));
+            // Una venta puede tener varios items de la misma prenda (distinto precio):
+            // se suman para restaurar el stock completo.
+            const movimientos = agruparPorPrenda(
+                itemsSnapshot.docs.map(itemDoc => itemDoc.data() as Omit<VentaItem, 'id'>)
+            );
 
             // Leemos todos los documentos de prendas que necesitamos modificar
             const prendaDocs = await Promise.all(
-                prendaRefsAndData.map(pad => transaction.get(pad.prendaDocRef))
+                movimientos.map(m => transaction.get(doc(firestore, 'pacas', m.pacaId, 'prendas', m.prendaId)))
             );
 
             // Ahora modificamos
             prendaDocs.forEach((prendaDoc, index) => {
-                const { itemData, itemRef } = prendaRefsAndData[index];
+                const { idPersonalizado, prendaId, cantidad } = movimientos[index];
                 if (prendaDoc.exists()) {
                     const currentStock = prendaDoc.data().cantidad || 0;
-                    const newStock = currentStock + itemData.cantidad;
-                    transaction.update(prendaDoc.ref, { cantidad: newStock });
+                    transaction.update(prendaDoc.ref, { cantidad: currentStock + cantidad });
                 } else {
                     // Si la prenda fue eliminada, no podemos restaurar stock, pero continuamos
-                    console.warn(`La prenda ${itemData.idPersonalizado} (ID: ${itemData.prendaId}) no fue encontrada. No se pudo restaurar el stock.`);
+                    console.warn(`La prenda ${idPersonalizado} (ID: ${prendaId}) no fue encontrada. No se pudo restaurar el stock.`);
                 }
-                // Borramos el item de la subcolección de la venta
-                transaction.delete(itemRef);
             });
+
+            // Borramos los items de la subcolección de la venta
+            itemsSnapshot.docs.forEach(itemDoc => transaction.delete(itemDoc.ref));
 
             // Finalmente, borramos el documento principal de la venta
             transaction.delete(ventaRef);

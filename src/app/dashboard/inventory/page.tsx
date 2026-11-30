@@ -2,28 +2,11 @@
 "use client";
 
 import { useState, useMemo, useEffect } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { format } from "date-fns";
-import { formatInTimeZone } from "date-fns-tz";
 import { es } from "date-fns/locale";
 import { Calendar as CalendarIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import {
   Dialog,
   DialogContent,
@@ -33,14 +16,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -53,8 +28,8 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Badge } from "@/components/ui/badge";
-import { PlusCircle, MoreHorizontal, Pencil, Trash2, Shirt } from "lucide-react";
+import { PlusCircle } from "lucide-react";
+import { InventarioPacas } from '@/components/inventario-pacas';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Calendar } from "@/components/ui/calendar";
 import {
@@ -257,14 +232,17 @@ const { data: todasPrendas, isLoading: isPrendasLoading } = useCollection<Prenda
         const ventaPotencialStock = prendasDePaca.reduce((sum, prenda) => sum + (prenda.precioVenta * prenda.cantidad), 0);
         
         const ventaPotencialTotal = montoRecuperado + ventaPotencialStock;
-        const gananciaPotencialTotal = ventaPotencialTotal - costoTotal;
+        // Misma regla del Panel de Control: negativa (pérdida) mientras falta recuperar
+        // la inversión, positiva cuando lo cobrado ya la superó.
+        const ganancia = Math.round((montoRecuperado - costoTotal) * 100) / 100;
         
 
         return {
             ...paca,
             costoTotal,
             ventaPotencial: ventaPotencialTotal,
-            gananciaPotencial: gananciaPotencialTotal,
+            montoRecuperado,
+            ganancia,
         };
     }).sort((a, b) => b.createdAt?.seconds - a.createdAt?.seconds);
   }, [pacas, todosLosItems, todosApartados, todasPrendas]);
@@ -419,21 +397,14 @@ const { data: todasPrendas, isLoading: isPrendasLoading } = useCollection<Prenda
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const getPacaDate = (paca: Paca) => {
-    if (paca.fecha && 'seconds' in paca.fecha) {
-        return new Date(paca.fecha.seconds * 1000);
-    }
-    return paca.fecha as Date;
-  }
-
   const isLoading = isUserLoading || isPacasLoading || isItemsLoading || isApartadosLoading || isPrendasLoading;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 rounded-2xl p-4 sm:p-6" style={{ backgroundColor: 'hsla(37, 47%, 91%, 0.95)', backdropFilter: 'blur(8px)' }}>
        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <h1 className="text-3xl font-title text-white [text-shadow:_-2px_-2px_0_rgba(0,0,0,0.8),_2px_-2px_0_rgba(0,0,0,0.8),_-2px_2px_0_rgba(0,0,0,0.8),_2px_2px_0_rgba(0,0,0,0.8)]">Inventario de Pacas</h1>
-          <p className="text-xl text-white font-handwritten font-bold [text-shadow:_-1px_-1px_0_rgba(0,0,0,0.9),_1px_-1px_0_rgba(0,0,0,0.9),_-1px_1px_0_rgba(0,0,0,0.9),_1px_1px_0_rgba(0,0,0,0.9)]">Gestiona tus pacas de ropa y niveles de stock.</p>
+          <h1 className="text-3xl font-title text-[#2b2118]">Inventario de Pacas</h1>
+          <p className="font-sans text-sm font-semibold text-black/70">Toca una paca de la lista para ver todo su detalle.</p>
         </div>
         <Dialog open={isDialogOpen} onOpenChange={(isOpen) => {
             setIsDialogOpen(isOpen);
@@ -557,95 +528,15 @@ const { data: todasPrendas, isLoading: isPrendasLoading } = useCollection<Prenda
         </Dialog>
       </div>
 
-      <Card style={{ backgroundColor: 'hsla(39, 44%, 84%, 0.8)', backdropFilter: 'blur(8px)' }}>
-        <CardHeader className="space-y-0">
-          <CardTitle className="font-sans text-3xl text-black">Pacas</CardTitle>
-          <CardDescription className="font-sans font-semibold text-lg text-black">Una lista de todas las pacas en tu inventario.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="font-sans font-semibold text-sm text-black whitespace-nowrap">ID</TableHead>
-                <TableHead className="font-sans font-semibold text-sm text-black whitespace-nowrap">Nombre Paca</TableHead>
-                <TableHead className="hidden md:table-cell font-sans font-semibold text-sm text-black whitespace-nowrap">Fecha Ingreso</TableHead>
-                <TableHead className="hidden lg:table-cell font-sans font-semibold text-sm text-black whitespace-nowrap">Etiqueta</TableHead>
-                <TableHead className="hidden lg:table-cell font-sans font-semibold text-sm text-black whitespace-nowrap">Proveedor</TableHead>
-                <TableHead className="text-right font-sans font-semibold text-sm text-black whitespace-nowrap">Prendas</TableHead>
-                <TableHead className="hidden xl:table-cell text-right font-sans font-semibold text-sm text-black whitespace-nowrap">Costo Total</TableHead>
-                <TableHead className="hidden md:table-cell text-right font-bold font-sans text-sm text-black whitespace-nowrap">Costo Unitario</TableHead>
-                <TableHead className="hidden xl:table-cell text-right font-sans font-semibold text-sm text-black whitespace-nowrap">Venta Potencial</TableHead>
-                <TableHead className="hidden xl:table-cell text-right font-bold font-sans text-sm text-black whitespace-nowrap">Ganancia Potencial</TableHead>
-                <TableHead className="text-right font-sans font-semibold text-sm text-black whitespace-nowrap">Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading ? (
-                <TableRow>
-                  <TableCell colSpan={11} className="h-24 text-center font-sans font-semibold text-lg text-black">
-                    Cargando pacas...
-                  </TableCell>
-                </TableRow>
-              ) : pacasConGanancia && pacasConGanancia.length > 0 ? (
-                pacasConGanancia.map((paca) => {
-                  const costoUnitario = calcularPrecioUnitario(paca.costoPaca, paca.costoEnvio, paca.cantidadPrendas);
-                  const pacaDate = getPacaDate(paca);
-                  return (
-                    <TableRow key={paca.id} className="transition-colors hover:bg-accent/30 data-[state=selected]:bg-accent/30 font-sans">
-                      <TableCell className="font-semibold text-xs whitespace-nowrap">{paca.idPersonalizado || paca.id.substring(0,6)}</TableCell>
-                      <TableCell className="font-medium text-xs">{paca.nombrePaca}</TableCell>
-                      <TableCell className="hidden md:table-cell text-xs">{pacaDate ? formatInTimeZone(pacaDate, 'UTC', "dd/MM/yy", { locale: es }) : 'N/A'}</TableCell>
-                      <TableCell className="hidden lg:table-cell text-xs">
-                        <Badge variant="outline">{paca.etiqueta}</Badge>
-                      </TableCell>
-                      <TableCell className="hidden lg:table-cell text-xs">{paca.proveedor}</TableCell>
-                      <TableCell className="text-right text-xs">{paca.cantidadPrendas}</TableCell>
-                      <TableCell className="hidden xl:table-cell text-right text-xs">${paca.costoTotal.toFixed(2)}</TableCell>
-                      <TableCell className="hidden md:table-cell text-right font-bold text-xs">${costoUnitario.toFixed(2)}</TableCell>
-                      <TableCell className="hidden xl:table-cell text-right text-xs">${(paca.ventaPotencial || 0).toFixed(2)}</TableCell>
-                      <TableCell className="hidden xl:table-cell text-right font-bold text-xs">${(paca.gananciaPotencial || 0).toFixed(2)}</TableCell>
-                      <TableCell className="text-right">
-                        <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" className="h-8 w-8 p-0">
-                                <span className="sr-only">Abrir menú</span>
-                                <MoreHorizontal className="h-4 w-4" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="font-sans bg-white border-2 border-black" style={{ backgroundColor: 'hsla(39, 44%, 84%, 0.9)', backdropFilter: 'blur(8px)' }}>
-                              <DropdownMenuLabel>Acciones</DropdownMenuLabel>
-                              <DropdownMenuItem onClick={() => handleEdit(paca)}>
-                                <Pencil className="mr-2 h-4 w-4" />
-                                Editar
-                              </DropdownMenuItem>
-                              <DropdownMenuItem asChild>
-                                <Link href={`/dashboard/inventory/${paca.id}`}>
-                                  <Shirt className="mr-2 h-4 w-4" />
-                                  Ver Prendas
-                                </Link>
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator className="bg-black/50" />
-                               <DropdownMenuItem className="text-red-600 focus:text-accent-foreground" disabled={isSubmitting} onClick={() => { setSelectedPaca(paca); setIsDeleteAlertOpen(true); }}>
-                                    <Trash2 className="mr-2 h-4 w-4" />
-                                    Eliminar
-                                </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                      </TableCell>
-                    </TableRow>
-                  )
-                })
-              ) : (
-                <TableRow>
-                  <TableCell colSpan={11} className="h-24 text-center font-sans font-semibold text-lg text-black">
-                    Aún no hay pacas registradas. ¡Agrega la primera!
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+      <div className="font-sans">
+        <InventarioPacas
+          pacas={pacasConGanancia}
+          isLoading={isLoading}
+          isDeleting={isSubmitting}
+          onEdit={handleEdit}
+          onDelete={(paca) => { setSelectedPaca(paca); setIsDeleteAlertOpen(true); }}
+        />
+      </div>
 
       <AlertDialog open={isDeleteAlertOpen} onOpenChange={setIsDeleteAlertOpen}>
         <AlertDialogContent className="font-sans bg-white text-black">

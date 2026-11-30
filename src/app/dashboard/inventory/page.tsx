@@ -243,6 +243,7 @@ const { data: todasPrendas, isLoading: isPrendasLoading } = useCollection<Prenda
             ventaPotencial: ventaPotencialTotal,
             montoRecuperado,
             ganancia,
+            prendasRestantes: prendasDePaca.reduce((sum, prenda) => sum + prenda.cantidad, 0),
         };
     }).sort((a, b) => b.createdAt?.seconds - a.createdAt?.seconds);
   }, [pacas, todosLosItems, todosApartados, todasPrendas]);

@@ -3,7 +3,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { BarChart3, LayoutDashboard, Palette, ShoppingCart, Shirt, TrendingDown, Users, Contact, PackageCheck, Tags } from "lucide-react"
+import { BarChart3, Palette, ShoppingCart, Shirt, TrendingDown, Users, Contact, PackageCheck, Tags } from "lucide-react"
 
 import {
   SidebarMenu,
@@ -15,7 +15,6 @@ import { useUser } from "@/firebase"
 import { useMemo } from "react"
 
 const allNavItems = [
-  { href: "/dashboard", icon: LayoutDashboard, label: "Panel", roles: ["admin"] },
   { href: "/dashboard/inventory", icon: Shirt, label: "Inventario", roles: ["admin"] },
   { href: "/dashboard/ofertas", icon: Tags, label: "Ofertas", roles: ["admin"] },
   { href: "/dashboard/sales", icon: ShoppingCart, label: "Ventas", roles: ["admin", "empleado"] },
@@ -62,7 +61,7 @@ export function DashboardNav() {
         <SidebarMenuItem key={item.href}>
           <SidebarMenuButton
             asChild
-            isActive={pathname.startsWith(item.href) && (item.href !== "/dashboard" || pathname === "/dashboard")}
+            isActive={pathname.startsWith(item.href)}
             tooltip={item.label}
           >
             <Link href={item.href}>

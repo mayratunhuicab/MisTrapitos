@@ -2,9 +2,11 @@
 
 import { useRef, useState } from 'react';
 import Link from 'next/link';
-import { formatInTimeZone } from 'date-fns-tz';
-import { Pencil, Shirt, ShoppingCart, Trash2, TrendingDown, TrendingUp } from 'lucide-react';
+import { format } from 'date-fns';
+import { es } from 'date-fns/locale';
+import { ChevronLeft, ChevronRight, Pencil, Shirt, ShoppingCart, Trash2, TrendingDown, TrendingUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 
 // Vista del inventario: lista corta de pacas y, al tocar una, todo su detalle.
@@ -19,6 +21,7 @@ export type PacaInventario = {
   costoPaca: number;
   costoEnvio: number;
   cantidadPrendas: number;
+  prendasRestantes: number;
   fecha: { seconds: number; nanoseconds: number } | Date;
   colorEtiqueta?: string;
   observaciones?: string;
@@ -51,11 +54,24 @@ const dinero = (valor: number) => {
 const costoPorPrenda = (paca: PacaInventario) =>
   paca.cantidadPrendas > 0 ? paca.costoTotal / paca.cantidadPrendas : 0;
 
-const fechaDeIngreso = (paca: PacaInventario) => {
-  if (!paca.fecha) return 'N/A';
-  const fecha = 'seconds' in paca.fecha ? new Date(paca.fecha.seconds * 1000) : paca.fecha;
-  return formatInTimeZone(fecha, 'UTC', 'dd/MM/yy');
+// Se usa la hora local, igual que el calendario donde se eligió la fecha.
+const fechaDe = (paca: PacaInventario) => {
+  if (!paca.fecha) return null;
+  return 'seconds' in paca.fecha ? new Date(paca.fecha.seconds * 1000) : paca.fecha;
 };
+
+const fechaDeIngreso = (paca: PacaInventario) => {
+  const fecha = fechaDe(paca);
+  return fecha ? format(fecha, 'dd/MM/yy') : 'N/A';
+};
+
+// Un mes como número consecutivo, para avanzar y regresar sin líos al cambiar de año.
+const indiceDeMes = (fecha: Date) => fecha.getFullYear() * 12 + fecha.getMonth();
+const nombreDeMes = (indice: number) => {
+  const texto = format(new Date(Math.floor(indice / 12), indice % 12, 1), 'MMMM yyyy', { locale: es });
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+};
+const contarPacas = (n: number) => (n === 1 ? '1 paca' : `${n} pacas`);
 
 // Lo que todavía falta cobrar para recuperar la inversión.
 const porRecuperar = (paca: PacaInventario) =>
@@ -131,6 +147,7 @@ function DetallePaca({ paca, isDeleting, onEdit, onDelete }: { paca: PacaInventa
         <Dato titulo="Proveedor">{paca.proveedor}</Dato>
         <Dato titulo="Fecha de ingreso">{fechaDeIngreso(paca)}</Dato>
         <Dato titulo="Prendas">{paca.cantidadPrendas}</Dato>
+        <Dato titulo="Prendas restantes">{paca.prendasRestantes}</Dato>
         <Dato titulo="Costo paca">{dinero(paca.costoPaca)}</Dato>
         <Dato titulo="Costo envío">{dinero(paca.costoEnvio)}</Dato>
         <Dato titulo="Venta estimada">{dinero(paca.ventaPotencial)}</Dato>
@@ -164,8 +181,28 @@ function DetallePaca({ paca, isDeleting, onEdit, onDelete }: { paca: PacaInventa
 export function InventarioPacas<T extends PacaInventario>({ pacas, isLoading, isDeleting, onEdit, onDelete }: Props<T>) {
   const [idElegido, setIdElegido] = useState<string | null>(null);
   const detalleRef = useRef<HTMLDivElement>(null);
-  // Sin elección (o si la elegida se eliminó) se muestra la primera de la lista.
-  const elegida = pacas.find(p => p.id === idElegido) ?? pacas[0];
+  // null = todas las pacas; un número = solo las que ingresaron en ese mes.
+  const [mesFiltro, setMesFiltro] = useState<number | null>(null);
+
+  const mesActual = indiceDeMes(new Date());
+  const porMes = new Map<number, number>();
+  pacas.forEach(paca => {
+    const fecha = fechaDe(paca);
+    if (fecha) porMes.set(indiceDeMes(fecha), (porMes.get(indiceDeMes(fecha)) || 0) + 1);
+  });
+  // Meses disponibles: desde el de la primera paca (o el mes anterior) hasta el actual.
+  const primerMes = Math.min(mesActual - 1, ...porMes.keys());
+  const ultimoMes = Math.max(mesActual, ...porMes.keys());
+  const meses = Array.from({ length: ultimoMes - primerMes + 1 }, (_, i) => ultimoMes - i);
+
+  const visibles = mesFiltro === null
+    ? pacas
+    : pacas.filter(paca => {
+        const fecha = fechaDe(paca);
+        return fecha !== null && indiceDeMes(fecha) === mesFiltro;
+      });
+  // Sin elección (o si la elegida ya no está a la vista) se muestra la primera de la lista.
+  const elegida = visibles.find(p => p.id === idElegido) ?? visibles[0];
 
   const elegir = (id: string) => {
     setIdElegido(id);
@@ -175,7 +212,7 @@ export function InventarioPacas<T extends PacaInventario>({ pacas, isLoading, is
     }
   };
 
-  if (isLoading || !elegida) {
+  if (isLoading || pacas.length === 0) {
     return (
       <p className="rounded-xl bg-[#fffaf2] p-8 text-center text-lg font-semibold text-black">
         {isLoading ? 'Cargando pacas...' : 'Aún no hay pacas registradas. ¡Agrega la primera!'}
@@ -183,7 +220,64 @@ export function InventarioPacas<T extends PacaInventario>({ pacas, isLoading, is
     );
   }
 
+  const filtro = (
+    <div className="flex flex-wrap items-center gap-3 rounded-xl border-2 border-[#e8dcc4] bg-[#fffaf2] p-3 text-black">
+      <Button
+        variant={mesFiltro === null ? 'destructive' : 'outline'}
+        className={cn('text-black', mesFiltro !== null && 'bg-white')}
+        onClick={() => setMesFiltro(null)}
+        aria-pressed={mesFiltro === null}
+      >
+        Todas las pacas
+      </Button>
+      <Button
+        variant={mesFiltro !== null ? 'destructive' : 'outline'}
+        className={cn('text-black', mesFiltro === null && 'bg-white')}
+        onClick={() => setMesFiltro(mes => mes ?? mesActual)}
+        aria-pressed={mesFiltro !== null}
+      >
+        Por mes
+      </Button>
+      {mesFiltro !== null && (
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="icon" className="shrink-0 bg-white text-black" onClick={() => setMesFiltro(mesFiltro - 1)} disabled={mesFiltro <= primerMes} aria-label="Mes anterior">
+            <ChevronLeft className="h-5 w-5" />
+          </Button>
+          <Select value={String(mesFiltro)} onValueChange={valor => setMesFiltro(Number(valor))}>
+            <SelectTrigger className="w-[13rem] bg-white" aria-label="Elegir mes">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent className="font-sans">
+              {meses.map(mes => (
+                <SelectItem key={mes} value={String(mes)}>
+                  {nombreDeMes(mes)} ({porMes.get(mes) || 0})
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button variant="outline" size="icon" className="shrink-0 bg-white text-black" onClick={() => setMesFiltro(mesFiltro + 1)} disabled={mesFiltro >= ultimoMes} aria-label="Mes siguiente">
+            <ChevronRight className="h-5 w-5" />
+          </Button>
+        </div>
+      )}
+      <p className="ml-auto text-sm font-semibold">
+        {mesFiltro === null ? `${contarPacas(visibles.length)} en total` : `${contarPacas(visibles.length)} en ${nombreDeMes(mesFiltro)}`}
+      </p>
+    </div>
+  );
+
+  if (!elegida) {
+    return (
+      <div className="space-y-4">
+        {filtro}
+        <p className="rounded-xl bg-[#fffaf2] p-8 text-center text-lg font-semibold text-black">No hay pacas en este mes.</p>
+      </div>
+    );
+  }
+
   return (
+    <div className="space-y-4">
+    {filtro}
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <div className="order-2 space-y-2 lg:order-1">
         <div className={cn(COLUMNAS, 'hidden px-3 text-xs font-semibold text-black/60 sm:grid')}>
@@ -193,7 +287,7 @@ export function InventarioPacas<T extends PacaInventario>({ pacas, isLoading, is
           <span>Ganancia</span>
         </div>
         <ul className="space-y-2">
-          {pacas.map(paca => {
+          {visibles.map(paca => {
             const activa = paca.id === elegida.id;
             const falta = porRecuperar(paca);
             return (
@@ -238,6 +332,7 @@ export function InventarioPacas<T extends PacaInventario>({ pacas, isLoading, is
       <div ref={detalleRef} className="order-1 scroll-mt-20 lg:sticky lg:top-4 lg:order-2 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
         <DetallePaca paca={elegida} isDeleting={isDeleting} onEdit={() => onEdit(elegida)} onDelete={() => onDelete(elegida)} />
       </div>
+    </div>
     </div>
   );
 }

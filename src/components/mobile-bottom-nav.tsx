@@ -3,14 +3,13 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { BarChart3, LayoutDashboard, ShoppingCart, Shirt, TrendingDown, Users, Contact, PackageCheck, Tags } from "lucide-react"
+import { BarChart3, ShoppingCart, Shirt, TrendingDown, Users, Contact, PackageCheck, Tags } from "lucide-react"
 import { useUser } from "@/firebase"
 import { useMemo } from "react"
 import { cn } from "@/lib/utils"
 import { UserNav } from "./user-nav"
 
 const allNavItems = [
-  { href: "/dashboard", icon: LayoutDashboard, label: "Panel", roles: ["admin"] },
   { href: "/dashboard/inventory", icon: Shirt, label: "Inventario", roles: ["admin"] },
   { href: "/dashboard/ofertas", icon: Tags, label: "Ofertas", roles: ["admin"] },
   { href: "/dashboard/sales", icon: ShoppingCart, label: "Ventas", roles: ["admin", "empleado"] },
@@ -50,7 +49,7 @@ export function MobileBottomNav() {
   return (
     <nav className="md:hidden fixed bottom-0 left-0 right-0 h-16 bg-sidebar border-t-2 border-black flex justify-around items-center z-30">
       {navItems.map((item) => {
-        const isActive = pathname.startsWith(item.href) && (item.href !== "/dashboard" || pathname === "/dashboard");
+        const isActive = pathname.startsWith(item.href);
         return (
           <Link href={item.href} key={item.href} className="flex flex-col items-center justify-center text-center w-full h-full">
             <div className={cn(

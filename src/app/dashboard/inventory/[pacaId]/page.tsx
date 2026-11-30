@@ -99,7 +99,10 @@ type Prenda = {
   talla: string;
   genero: string;
   precioVenta: number; // The effective unit price
-  cantidad: number;
+  cantidad: number; // Prendas que quedan en stock
+  // Prendas con las que inició este grupo. Las ventas y apartados no lo modifican.
+  // No existe en prendas registradas antes de agregar este campo.
+  cantidadInicial?: number;
   createdAt: any;
   // Offer fields
   precioIndividual?: number;
@@ -628,7 +631,15 @@ export default function PacaDetailPage() {
                 }
                 const prendaRef = doc(transactionPrendasCollectionRef, selectedPrenda.id);
 
-                transaction.update(prendaRef, { ...prendaPayload, ...clearOfertaFields });
+                // El inicial se lee dentro de la transacción y solo cambia si se corrigió la cantidad.
+                const inicialPrevio = (await transaction.get(prendaRef)).data()?.cantidadInicial;
+                transaction.update(prendaRef, {
+                    ...prendaPayload,
+                    ...clearOfertaFields,
+                    ...(typeof inicialPrevio === 'number'
+                        ? { cantidadInicial: Math.max(0, inicialPrevio + prendasNuevasAAgregar) }
+                        : {}),
+                });
                 ventaTotalPotencialDelta = (ventaPrice * numCantidad) - (selectedPrenda.precioVenta * selectedPrenda.cantidad);
 
             } else { // --- ADD LOGIC ---
@@ -641,7 +652,14 @@ export default function PacaDetailPage() {
                 if (existingPrendaToMerge) { // Merge
                     const newQuantity = existingPrendaToMerge.cantidad + numCantidad;
                     const prendaRef = doc(transactionPrendasCollectionRef, existingPrendaToMerge.id);
-                    transaction.update(prendaRef, { ...prendaPayload, ...clearOfertaFields, cantidad: newQuantity });
+                    transaction.update(prendaRef, {
+                        ...prendaPayload,
+                        ...clearOfertaFields,
+                        cantidad: newQuantity,
+                        ...(typeof existingPrendaToMerge.cantidadInicial === 'number'
+                            ? { cantidadInicial: existingPrendaToMerge.cantidadInicial + numCantidad }
+                            : {}),
+                    });
                     ventaTotalPotencialDelta = (ventaPrice * newQuantity) - (existingPrendaToMerge.precioVenta * existingPrendaToMerge.cantidad);
                 } else { // Add new
                     const nextId = currentPacaData.prendaNextId || 1;
@@ -650,6 +668,7 @@ export default function PacaDetailPage() {
 
                     transaction.set(newPrendaRef, {
                        ...prendaPayload,
+                       cantidadInicial: numCantidad,
                        idPersonalizado: newIdPersonalizado,
                        pacaId: pacaId,
                        createdAt: serverTimestamp(),
@@ -716,8 +735,14 @@ export default function PacaDetailPage() {
             const pacaData = pacaSnapshot.data();
             const prendaData = prendaSnapshot.data();
 
-            if (prendaData.cantidad > 1) {
-                transaction.update(prendaDocRef, { cantidad: prendaData.cantidad - 1 });
+            const inicial: number | undefined = prendaData.cantidadInicial;
+            // Si el grupo ya tuvo ventas o apartados, se conserva (en 0) para no perder su historial.
+            const conservarGrupo = typeof inicial === 'number' && inicial - 1 > 0;
+            if (prendaData.cantidad > 1 || conservarGrupo) {
+                transaction.update(prendaDocRef, {
+                    cantidad: Math.max(0, prendaData.cantidad - 1),
+                    ...(typeof inicial === 'number' ? { cantidadInicial: Math.max(0, inicial - 1) } : {}),
+                });
             } else {
                 transaction.delete(prendaDocRef);
             }
@@ -1270,9 +1295,10 @@ export default function PacaDetailPage() {
                         <ArrowUpDown className="ml-2 h-4 w-4" />
                       </Button>
                     </TableHead>
+                    <TableHead className="text-right font-sans font-semibold text-sm text-black">Inicial</TableHead>
                     <TableHead className="text-right font-sans font-semibold text-sm text-black">
                        <Button variant="ghost" className="px-1" onClick={() => requestSort('cantidad')}>
-                        Cantidad
+                        Quedan
                         <ArrowUpDown className="ml-2 h-4 w-4" />
                       </Button>
                     </TableHead>
@@ -1284,7 +1310,7 @@ export default function PacaDetailPage() {
                 <TableBody>
                   {isPrendasLoading ? (
                     <TableRow>
-                      <TableCell colSpan={9} className="h-24 text-center font-sans font-semibold text-lg text-black">
+                      <TableCell colSpan={10} className="h-24 text-center font-sans font-semibold text-lg text-black">
                         Cargando prendas...
                       </TableCell>
                     </TableRow>
@@ -1305,6 +1331,7 @@ export default function PacaDetailPage() {
                               <Badge variant="outline">{prenda.talla === 'Única' ? '----' : prenda.talla}</Badge>
                           </TableCell>
                           <TableCell className="hidden lg:table-cell">{prenda.genero}</TableCell>
+                          <TableCell className="text-right">{prenda.cantidadInicial ?? '—'}</TableCell>
                           <TableCell className="text-right font-bold">{prenda.cantidad}</TableCell>
                           <TableCell className="hidden md:table-cell text-right">${costoUnitario.toFixed(2)}</TableCell>
                           <TableCell className="text-right font-bold">
@@ -1354,7 +1381,7 @@ export default function PacaDetailPage() {
                       ))}
                       {hasMorePrendas && (
                         <TableRow>
-                          <TableCell colSpan={9} className="py-3 text-center">
+                          <TableCell colSpan={10} className="py-3 text-center">
                             <Button
                               variant="outline"
                               className="font-sans text-sm"
@@ -1376,7 +1403,7 @@ export default function PacaDetailPage() {
                     </>
                   ) : (
                     <TableRow>
-                      <TableCell colSpan={9} className="h-24 text-center font-sans font-semibold text-lg text-black">
+                      <TableCell colSpan={10} className="h-24 text-center font-sans font-semibold text-lg text-black">
                         Aún no hay prendas registradas.
                       </TableCell>
                     </TableRow>

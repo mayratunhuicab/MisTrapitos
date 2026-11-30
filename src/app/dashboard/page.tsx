@@ -17,7 +17,7 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { CalendarDays, DollarSign, Package, ShoppingCart, ArrowRight, TrendingUp, TrendingDown, CircleHelp } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, DollarSign, Package, ShoppingCart, ArrowRight, TrendingUp, TrendingDown, CircleHelp } from "lucide-react";
 import {
   Tooltip,
   TooltipContent,
@@ -167,6 +167,119 @@ function PacaSummaryCard({ pacaData }: { pacaData: Paca & { prendasRestantes: nu
     );
 }
 
+type PacaConResumen = Paca & { prendasRestantes: number; montoRecuperado: number; };
+
+// Un mes como número consecutivo, para avanzar y regresar sin líos al cambiar de año.
+const indiceDeMes = (fecha: Date) => fecha.getFullYear() * 12 + fecha.getMonth();
+const nombreDeMes = (indice: number, patron: string) => {
+  const texto = format(new Date(Math.floor(indice / 12), indice % 12, 1), patron, { locale: es });
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+};
+const contarPacas = (n: number) => (n === 1 ? '1 paca' : `${n} pacas`);
+
+// --- Pacas de un mes a la vez, con navegación entre meses ---
+function PacasPorMes({ pacas }: { pacas: PacaConResumen[] }) {
+  const mesActual = indiceDeMes(new Date());
+  const [mesElegido, setMesElegido] = useState(mesActual);
+
+  const porMes = new Map<number, PacaConResumen[]>();
+  const sinFecha: PacaConResumen[] = [];
+  pacas.forEach(paca => {
+    const fecha = fechaDeSurtido(paca);
+    if (!fecha) {
+      sinFecha.push(paca);
+      return;
+    }
+    const mes = indiceDeMes(fecha);
+    if (!porMes.has(mes)) porMes.set(mes, []);
+    porMes.get(mes)!.push(paca);
+  });
+
+  // Se puede navegar desde el mes de la primera paca hasta el mes actual.
+  const primerMes = Math.min(mesActual, ...porMes.keys());
+  const ultimoMes = Math.max(mesActual, ...porMes.keys());
+  const irA = (mes: number) => setMesElegido(Math.min(Math.max(mes, primerMes), ultimoMes));
+
+  const anio = Math.floor(mesElegido / 12);
+  const mesesDelAnio = Array.from({ length: 12 }, (_, i) => anio * 12 + i);
+  const totalDelAnio = mesesDelAnio.reduce((sum, mes) => sum + (porMes.get(mes)?.length || 0), 0);
+  const pacasDelMes = porMes.get(mesElegido) || [];
+
+  return (
+    <div className="space-y-6">
+      <Card className="font-sans text-black" style={{ backgroundColor: 'hsla(39, 44%, 84%, 0.9)', backdropFilter: 'blur(8px)' }}>
+        <CardContent className="space-y-4 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <Button variant="destructive" size="icon" className="shrink-0 text-black" onClick={() => irA(mesElegido - 1)} disabled={mesElegido <= primerMes} aria-label="Mes anterior">
+              <ChevronLeft className="h-5 w-5" />
+            </Button>
+            <div className="text-center">
+              <h2 className="text-2xl font-bold">{nombreDeMes(mesElegido, 'MMMM yyyy')}</h2>
+              <p className="text-lg font-semibold">{contarPacas(pacasDelMes.length)}</p>
+            </div>
+            <Button variant="destructive" size="icon" className="shrink-0 text-black" onClick={() => irA(mesElegido + 1)} disabled={mesElegido >= ultimoMes} aria-label="Mes siguiente">
+              <ChevronRight className="h-5 w-5" />
+            </Button>
+          </div>
+
+          <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 lg:grid-cols-12">
+            {mesesDelAnio.map(mes => {
+              const cantidad = porMes.get(mes)?.length || 0;
+              const elegido = mes === mesElegido;
+              return (
+                <button
+                  key={mes}
+                  type="button"
+                  onClick={() => setMesElegido(mes)}
+                  disabled={mes < primerMes || mes > ultimoMes}
+                  aria-pressed={elegido}
+                  aria-label={`${nombreDeMes(mes, 'MMMM yyyy')}: ${contarPacas(cantidad)}`}
+                  className={`rounded-md border-2 py-2 text-center disabled:opacity-40 ${elegido ? 'border-black bg-black text-white' : 'border-black/10 bg-white/70 hover:border-black'}`}
+                >
+                  <span className="block text-xs font-semibold">{nombreDeMes(mes, 'MMM')}</span>
+                  <span className="block text-xl font-bold">{cantidad}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-semibold">Total en {anio}: {contarPacas(totalDelAnio)}</p>
+            {mesElegido !== mesActual && (
+              <Button variant="outline" size="sm" className="bg-white/80 text-black" onClick={() => setMesElegido(mesActual)}>
+                Ir al mes actual
+              </Button>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
+      {pacasDelMes.length > 0 ? (
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {pacasDelMes.map(paca => (
+            <PacaSummaryCard key={paca.id} pacaData={paca} />
+          ))}
+        </div>
+      ) : (
+        <p className="rounded-md bg-white/80 p-6 text-center font-sans text-lg font-semibold text-black">
+          No hay pacas surtidas en este mes.
+        </p>
+      )}
+
+      {sinFecha.length > 0 && (
+        <section className="space-y-4">
+          <h2 className="rounded-md bg-white/80 px-4 py-2 font-sans text-xl font-bold text-black">Sin fecha de surtido</h2>
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {sinFecha.map(paca => (
+              <PacaSummaryCard key={paca.id} pacaData={paca} />
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
 export default function DashboardPage() {
   const firestore = useFirestore();
   const { user, isUserLoading } = useUser();
@@ -300,22 +413,6 @@ export default function DashboardPage() {
 
   }, [pacas, todasPrendas, todosLosItems, todosApartados]);
 
-  // Las pacas ya vienen ordenadas por fecha de surtido (la más reciente primero),
-  // así que los meses quedan en el mismo orden.
-  const pacasPorMes = useMemo(() => {
-    const meses = new Map<string, { titulo: string; pacas: typeof pacasConResumen }>();
-    pacasConResumen.forEach(paca => {
-      const fecha = fechaDeSurtido(paca);
-      const key = fecha ? format(fecha, 'yyyy-MM') : 'sin-fecha';
-      if (!meses.has(key)) {
-        const mes = fecha ? format(fecha, 'MMMM yyyy', { locale: es }) : 'Sin fecha';
-        meses.set(key, { titulo: mes.charAt(0).toUpperCase() + mes.slice(1), pacas: [] });
-      }
-      meses.get(key)!.pacas.push(paca);
-    });
-    return Array.from(meses, ([key, mes]) => ({ key, ...mes }));
-  }, [pacasConResumen]);
-
   const isLoading = isUserLoading || (user?.role === 'admin' && (isPacasLoading || isPrendasLoading || isItemsLoading || isApartadosLoading));
   
   // If user is an employee, show a redirecting message. The useEffect will handle the redirect.
@@ -359,23 +456,7 @@ export default function DashboardPage() {
           ))}
         </div>
       ) : pacasConResumen.length > 0 ? (
-        <div className="space-y-8">
-            {pacasPorMes.map(mes => (
-                <section key={mes.key} className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md px-4 py-2" style={{ backgroundColor: 'hsla(39, 44%, 84%, 0.9)', backdropFilter: 'blur(8px)' }}>
-                        <h2 className="font-sans text-xl font-bold text-black">{mes.titulo}</h2>
-                        <Badge variant="secondary" className="font-sans text-sm">
-                            {mes.pacas.length === 1 ? '1 paca' : `${mes.pacas.length} pacas`}
-                        </Badge>
-                    </div>
-                    <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                        {mes.pacas.map(paca => (
-                            <PacaSummaryCard key={paca.id} pacaData={paca} />
-                        ))}
-                    </div>
-                </section>
-            ))}
-        </div>
+        <PacasPorMes pacas={pacasConResumen} />
       ) : (
          <Card className="mt-6" style={{ backgroundColor: 'hsla(39, 44%, 84%, 0.8)', backdropFilter: 'blur(8px)' }}>
             <CardHeader className="items-center text-center">

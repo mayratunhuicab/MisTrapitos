@@ -17,13 +17,15 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { DollarSign, Package, ShoppingCart, ArrowRight, TrendingUp, TrendingDown, CircleHelp } from "lucide-react";
+import { CalendarDays, DollarSign, Package, ShoppingCart, ArrowRight, TrendingUp, TrendingDown, CircleHelp } from "lucide-react";
 import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { format } from 'date-fns';
+import { es } from 'date-fns/locale';
 
 type Paca = {
   id: string;
@@ -34,6 +36,7 @@ type Paca = {
   costoEnvio: number;
   colorEtiqueta?: string;
   createdAt: any;
+  fecha?: any; // Fecha en que se surtió la mercancía (elegida al registrar la paca)
   ventaTotalPotencial?: number;
 };
 
@@ -59,6 +62,14 @@ type Apartado = {
 };
 
 
+// Fecha de surtido de la paca; si no la tiene, la fecha en que se registró.
+function fechaDeSurtido(paca: Paca): Date | null {
+  const valor = paca.fecha ?? paca.createdAt;
+  if (!valor) return null;
+  if (valor instanceof Date) return valor;
+  return typeof valor.seconds === 'number' ? new Date(valor.seconds * 1000) : null;
+}
+
 // --- Componente para Tarjeta de Paca ---
 function PacaSummaryCard({ pacaData }: { pacaData: Paca & { prendasRestantes: number; montoRecuperado: number; }}) {
     const { 
@@ -72,6 +83,7 @@ function PacaSummaryCard({ pacaData }: { pacaData: Paca & { prendasRestantes: nu
         montoRecuperado
     } = pacaData;
 
+    const fechaSurtido = fechaDeSurtido(pacaData);
     const costoTotal = costoPaca + costoEnvio;
     const porcentajeRecuperado = costoTotal > 0 ? (montoRecuperado / costoTotal) * 100 : 0;
     const ganancia = montoRecuperado - costoTotal;
@@ -95,6 +107,10 @@ function PacaSummaryCard({ pacaData }: { pacaData: Paca & { prendasRestantes: nu
                 <CardDescription className="text-black/80 font-sans font-semibold">
                     Resumen financiero y de stock.
                 </CardDescription>
+                <p className="flex items-center gap-1 font-sans text-sm font-semibold text-black">
+                    <CalendarDays className="h-4 w-4" />
+                    {fechaSurtido ? `Surtida el ${format(fechaSurtido, "d 'de' MMMM 'de' yyyy", { locale: es })}` : 'Sin fecha de surtido'}
+                </p>
             </CardHeader>
             <CardContent className="space-y-4 flex-grow">
                  <div className="text-sm">
@@ -280,9 +296,25 @@ export default function DashboardPage() {
         prendasRestantes,
         montoRecuperado
       };
-    }).sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+    }).sort((a, b) => (fechaDeSurtido(b)?.getTime() || 0) - (fechaDeSurtido(a)?.getTime() || 0));
 
   }, [pacas, todasPrendas, todosLosItems, todosApartados]);
+
+  // Las pacas ya vienen ordenadas por fecha de surtido (la más reciente primero),
+  // así que los meses quedan en el mismo orden.
+  const pacasPorMes = useMemo(() => {
+    const meses = new Map<string, { titulo: string; pacas: typeof pacasConResumen }>();
+    pacasConResumen.forEach(paca => {
+      const fecha = fechaDeSurtido(paca);
+      const key = fecha ? format(fecha, 'yyyy-MM') : 'sin-fecha';
+      if (!meses.has(key)) {
+        const mes = fecha ? format(fecha, 'MMMM yyyy', { locale: es }) : 'Sin fecha';
+        meses.set(key, { titulo: mes.charAt(0).toUpperCase() + mes.slice(1), pacas: [] });
+      }
+      meses.get(key)!.pacas.push(paca);
+    });
+    return Array.from(meses, ([key, mes]) => ({ key, ...mes }));
+  }, [pacasConResumen]);
 
   const isLoading = isUserLoading || (user?.role === 'admin' && (isPacasLoading || isPrendasLoading || isItemsLoading || isApartadosLoading));
   
@@ -327,9 +359,21 @@ export default function DashboardPage() {
           ))}
         </div>
       ) : pacasConResumen.length > 0 ? (
-        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {pacasConResumen.map(paca => (
-                <PacaSummaryCard key={paca.id} pacaData={paca} />
+        <div className="space-y-8">
+            {pacasPorMes.map(mes => (
+                <section key={mes.key} className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md px-4 py-2" style={{ backgroundColor: 'hsla(39, 44%, 84%, 0.9)', backdropFilter: 'blur(8px)' }}>
+                        <h2 className="font-sans text-xl font-bold text-black">{mes.titulo}</h2>
+                        <Badge variant="secondary" className="font-sans text-sm">
+                            {mes.pacas.length === 1 ? '1 paca' : `${mes.pacas.length} pacas`}
+                        </Badge>
+                    </div>
+                    <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                        {mes.pacas.map(paca => (
+                            <PacaSummaryCard key={paca.id} pacaData={paca} />
+                        ))}
+                    </div>
+                </section>
             ))}
         </div>
       ) : (

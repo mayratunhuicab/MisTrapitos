@@ -28,7 +28,8 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { PlusCircle } from "lucide-react";
+import { Download, Loader2, PlusCircle } from "lucide-react";
+import { exportarPacas } from '@/lib/exportar-pacas';
 import { InventarioPacas } from '@/components/inventario-pacas';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Calendar } from "@/components/ui/calendar";
@@ -153,6 +154,21 @@ const { data: todasPrendas, isLoading: isPrendasLoading } = useCollection<Prenda
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const { toast } = useToast();
+  const [isExporting, setIsExporting] = useState(false);
+
+  const handleExport = async () => {
+    if (!firestore) return;
+    setIsExporting(true);
+    try {
+      const filas = await exportarPacas(firestore);
+      toast({ variant: "success", title: "Excel descargado", description: `${filas.Pacas} pacas, ${filas.Prendas} grupos de prendas y ${filas.Ventas} ventas exportadas.` });
+    } catch (error) {
+      console.error("Error exporting pacas: ", error);
+      toast({ variant: "destructive", title: "No se pudo exportar", description: "Revisa tu conexión a internet e intenta de nuevo." });
+    } finally {
+      setIsExporting(false);
+    }
+  };
 
   const pacasConGanancia = useMemo(() => {
     if (!pacas || !todosLosItems || !todosApartados || !todasPrendas) return [];
@@ -407,6 +423,13 @@ const { data: todasPrendas, isLoading: isPrendasLoading } = useCollection<Prenda
           <h1 className="text-3xl font-title text-[#2b2118]">Inventario de Pacas</h1>
           <p className="font-sans text-sm font-semibold text-black/70">Toca una paca de la lista para ver todo su detalle.</p>
         </div>
+        <div className="flex flex-wrap gap-2">
+        {user?.role === 'admin' && (
+          <Button onClick={handleExport} variant="outline" className="bg-white font-sans text-sm text-black" disabled={isExporting}>
+            {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+            {isExporting ? 'Exportando...' : 'Exportar a Excel'}
+          </Button>
+        )}
         <Dialog open={isDialogOpen} onOpenChange={(isOpen) => {
             setIsDialogOpen(isOpen);
             if (!isOpen) resetForm();
@@ -527,6 +550,7 @@ const { data: todasPrendas, isLoading: isPrendasLoading } = useCollection<Prenda
             </DialogFooter>
           </DialogContent>
         </Dialog>
+        </div>
       </div>
 
       <div className="font-sans">
